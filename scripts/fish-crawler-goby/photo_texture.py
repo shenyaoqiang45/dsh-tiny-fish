@@ -29,7 +29,7 @@ from PIL import Image, ImageFilter
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 GLB_PATH = ROOT / "assets-src" / "models" / "fish" / "crawler-goby.glb"
-REF_DIR = ROOT / "assets-src" / "ref-giurinus"
+REF_DIR = ROOT / "assets-src" / "source" / "fish" / "crawler-goby" / "references"
 TEX_N = 1024
 
 # ───────────────────────── 形体剖面（移植自 build_goby.mjs） ─────────────────────────

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>虾虎鱼 3D 模型预览</title>
+  <script type="module" src="./model-viewer.min.js"></script>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: #0b0f14; color: #e7edf5; font-family: Inter, "Segoe UI", "Microsoft YaHei", sans-serif; }
+    header { padding: 22px 28px 12px; }
+    h1 { margin: 0 0 8px; font-size: 22px; font-weight: 650; letter-spacing: .02em; }
+    p { margin: 0; color: #91a0b3; font-size: 13px; }
+    main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; padding: 12px 28px 28px; }
+    .stage { position: relative; min-height: 68vh; border: 1px solid #26313e; border-radius: 16px; overflow: hidden; background: radial-gradient(circle at 50% 35%, #202b38 0%, #111821 55%, #0b0f14 100%); }
+    .fallback-preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 34px; opacity: .96; }
+    model-viewer { position: relative; z-index: 1; width: 100%; height: 68vh; min-height: 460px; --poster-color: transparent; background: transparent; }
+    .status { position: absolute; z-index: 2; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 7px 12px; border-radius: 999px; background: #111821dd; border: 1px solid #334155; color: #a9b8ca; font-size: 12px; white-space: nowrap; }
+    .badge { position: absolute; top: 14px; left: 14px; z-index: 2; padding: 6px 10px; border: 1px solid #334155; border-radius: 999px; background: #111821cc; color: #a9b8ca; font-size: 12px; pointer-events: none; }
+    aside { display: flex; flex-direction: column; gap: 14px; }
+    .card { border: 1px solid #26313e; border-radius: 14px; background: #111821; padding: 14px; }
+    .card h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: #cbd6e4; }
+    .ref { display: block; width: 100%; border-radius: 9px; background: #d9dde2; margin-top: 10px; }
+    .facts { display: grid; grid-template-columns: 1fr auto; gap: 9px; font-size: 13px; color: #8fa0b5; }
+    .facts strong { color: #e2e9f2; font-weight: 500; }
+    .hint { font-size: 12px; line-height: 1.65; color: #7f90a5; }
+    @media (max-width: 900px) { main { grid-template-columns: 1fr; } .stage, model-viewer { min-height: 52vh; height: 52vh; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>虾虎鱼 · GLB 3D 模型</h1>
+    <p>基于侧面参考图生成，保留斑点花纹、鳍条与眼部配色；贴图已嵌入 GLB。</p>
+  </header>
+  <main>
+    <section class="stage">
+      <div class="badge">拖动旋转 · 滚轮缩放 · 右键平移</div>
+      <model-viewer src="goby.glb" alt="带斑马纹的虾虎鱼三维模型" camera-controls touch-action="pan-y" exposure="1.1" shadow-intensity="1" environment-image="neutral" camera-orbit="25deg 75deg 105%" min-camera-orbit="auto 35deg auto" max-camera-orbit="auto 145deg auto">
+      </model-viewer>
+    </section>
+    <aside>
+      <div class="card">
+        <h2>模型信息</h2>
+        <div class="facts"><span>格式</span><strong>GLB</strong><span>材质</span><strong>PBR</strong><span>贴图</span><strong>3 张内嵌 PNG</strong><span>文件大小</span><strong>43.6 MB</strong></div>
+      </div>
+      <div class="card">
+        <h2>原始参考图</h2>
+        <img class="ref" src="reference_side.png" alt="虾虎鱼侧面参考图" />
+        <img class="ref" src="reference_top.png" alt="虾虎鱼背面参考图" />
+        <img class="ref" src="reference_side_2.png" alt="虾虎鱼另一侧参考图" />
+      </div>
+      <div class="card hint">GLB 可单独用于 Blender、Unity、Unreal、Three.js、model-viewer 或支持 glTF 2.0 的查看器，无需额外贴图文件。</div>
+    </aside>
+  </main>
+</body>
+</html>

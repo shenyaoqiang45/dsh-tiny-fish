@@ -813,6 +813,33 @@
       }
     },
     {
+      "id": "fish.arowana",
+      "category": "fish",
+      "version": 1,
+      "sourceType": "glb",
+      "displayName": "银龙鱼",
+      "origin": "custom",
+      "createdAt": "2026-12-04T03:26:21.495Z",
+      "license": "用户提供参考图生成（待确认）",
+      "author": "用户提供",
+      "source": "assets-src/models/fish/arowana.glb",
+      "file": "custom-bundle",
+      "triangles": 23082,
+      "textures": 1024,
+      "animations": [],
+      "params": {
+        "targetLength": 0.1,
+        "count": 1,
+        "cruise": 0.6,
+        "rig": "smooth",
+        "textured": true,
+        "facing": -1,
+        "heightBase": 0.12,
+        "heightStep": 0.03,
+        "strength": 0.45
+      }
+    },
+    {
       "id": "fish.crawler-goby",
       "category": "fish",
       "version": 1,

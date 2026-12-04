@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>银龙鱼 · GLB 3D 模型</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: #0b0f14; color: #e7edf5; font-family: Inter, "Segoe UI", "Microsoft YaHei", sans-serif; }
+    header { padding: 22px 28px 12px; }
+    h1 { margin: 0 0 8px; font-size: 22px; font-weight: 650; letter-spacing: .02em; }
+    p { margin: 0; color: #91a0b3; font-size: 13px; }
+    main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; padding: 12px 28px 28px; }
+    .stage { position: relative; min-height: 68vh; border: 1px solid #26313e; border-radius: 16px; overflow: hidden; background: radial-gradient(circle at 50% 35%, #202b38 0%, #111821 55%, #0b0f14 100%); }
+    .fallback-preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 34px; opacity: .96; }
+    #glcanvas { position: relative; z-index: 1; display: block; width: 100%; height: 68vh; min-height: 460px; touch-action: none; cursor: grab; background: transparent; }
+    #glcanvas:active { cursor: grabbing; }
+    .status { position: absolute; z-index: 2; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 7px 12px; border-radius: 999px; background: #111821dd; border: 1px solid #334155; color: #a9b8ca; font-size: 12px; white-space: nowrap; pointer-events: none; }
+    .badge { position: absolute; top: 14px; left: 14px; z-index: 2; padding: 6px 10px; border: 1px solid #334155; border-radius: 999px; background: #111821cc; color: #a9b8ca; font-size: 12px; pointer-events: none; }
+    aside { display: flex; flex-direction: column; gap: 14px; }
+    .card { border: 1px solid #26313e; border-radius: 14px; background: #111821; padding: 14px; }
+    .card h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: #cbd6e4; }
+    .ref { display: block; width: 100%; border-radius: 9px; background: #d9dde2; margin-top: 10px; }
+    .facts { display: grid; grid-template-columns: 1fr auto; gap: 9px; font-size: 13px; color: #8fa0b5; }
+    .facts strong { color: #e2e9f2; font-weight: 500; }
+    .hint { font-size: 12px; line-height: 1.65; color: #7f90a5; }
+    @media (max-width: 900px) { main { grid-template-columns: 1fr; } .stage, #glcanvas { min-height: 52vh; height: 52vh; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>银龙鱼 · GLB 3D 模型</h1>
+    <p>基于三张银龙鱼标本照生成，保留银色鳞片、长鳍、触须与眼部配色；运行版 GLB 已压缩至工程预算内。</p>
+  </header>
+  <main>
+    <section class="stage">
+      <div class="badge">拖动旋转 · 滚轮缩放</div>
+      <img class="fallback-preview" src="arowana_preview.png" alt="银龙鱼模型渲染预览" />
+      <canvas id="glcanvas" aria-label="银龙鱼交互式三维模型"></canvas>
+      <div class="status" id="status">正在加载 3D 模型…</div>
+    </section>
+    <aside>
+      <div class="card">
+        <h2>模型信息</h2>
+        <div class="facts"><span>格式</span><strong>GLB</strong><span>材质</span><strong>PBR</strong><span>贴图</span><strong>1 张内嵌 JPEG</strong><span>文件大小</span><strong>1.0 MB</strong></div>
+      </div>
+      <div class="card">
+        <h2>原始参考图</h2>
+        <img class="ref" src="reference_top.jpg" alt="银龙鱼顶视参考图" />
+        <img class="ref" src="reference_side.jpg" alt="银龙鱼侧面参考图" />
+        <img class="ref" src="reference_front_side.jpg" alt="银龙鱼前侧参考图" />
+      </div>
+      <div class="card hint">GLB 可单独用于 Blender、Unity、Unreal、Three.js 或支持 glTF 2.0 的查看器，无需额外贴图文件。本页使用内置 WebGL 渲染器，无外部依赖。</div>
+    </aside>
+  </main>
+  <script>
+  (() => {
+    'use strict';
+    const canvas = document.getElementById('glcanvas');
+    const statusEl = document.getElementById('status');
+    const fallback = document.querySelector('.fallback-preview');
+    const gl = canvas.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: false });
+    if (!gl) {
+      statusEl.textContent = '当前环境不支持 WebGL，显示渲染预览图';
+      return;
+    }
+
+    const vertexSource = `
+      attribute vec3 aPosition;
+      attribute vec3 aNormal;
+      attribute vec2 aUV;
+      uniform mat4 uProjection;
+      uniform mat4 uView;
+      uniform mat4 uModel;
+      varying vec3 vNormal;
+      varying vec2 vUV;
+      void main() {
+        vUV = aUV;
+        vNormal = mat3(uModel) * aNormal;
+        gl_Position = uProjection * uView * uModel * vec4(aPosition, 1.0);
+      }
+    `;
+    const fragmentSource = `
+      precision highp float;
+      uniform sampler2D uBaseColor;
+      varying vec3 vNormal;
+      varying vec2 vUV;
+      void main() {
+        vec3 n = normalize(vNormal);
+        vec3 key = normalize(vec3(-0.35, 0.85, 1.0));
+        vec3 fill = normalize(vec3(0.8, 0.15, 0.5));
+        float light = 0.34 + 0.58 * max(dot(n, key), 0.0) + 0.16 * max(dot(n, fill), 0.0);
+        vec4 texel = texture2D(uBaseColor, vUV);
+        gl_FragColor = vec4(texel.rgb * light, 1.0);
+      }
+    `;
+
+    function compile(type, source) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+      return shader;
+    }
+    const program = gl.createProgram();
+    gl.attachShader(program, compile(gl.VERTEX_SHADER, vertexSource));
+    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fragmentSource));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+    gl.useProgram(program);
+
+    const locations = {
+      position: gl.getAttribLocation(program, 'aPosition'),
+      normal: gl.getAttribLocation(program, 'aNormal'),
+      uv: gl.getAttribLocation(program, 'aUV'),
+      projection: gl.getUniformLocation(program, 'uProjection'),
+      view: gl.getUniformLocation(program, 'uView'),
+      model: gl.getUniformLocation(program, 'uModel'),
+      baseColor: gl.getUniformLocation(program, 'uBaseColor')
+    };
+
+    function multiply(a, b) {
+      const out = new Float32Array(16);
+      for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+        out[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+      }
+      return out;
+    }
+    function perspective(fov, aspect, near, far) {
+      const f = 1 / Math.tan(fov / 2), nf = 1 / (near - far);
+      return new Float32Array([f / aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
+    }
+    function normalize(v) { const l = Math.hypot(...v) || 1; return v.map(x => x / l); }
+    function cross(a, b) { return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
+    function dot(a, b) { return a[0]*b[0]+a[1]*b[1]+a[2]*b[2]; }
+    function lookAt(eye, center, up) {
+      const z = normalize(eye.map((v, i) => v - center[i]));
+      const x = normalize(cross(up, z));
+      const y = cross(z, x);
+      return new Float32Array([x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0, -dot(x,eye),-dot(y,eye),-dot(z,eye),1]);
+    }
+    function quaternionMatrix(q) {
+      const [x,y,z,w] = q;
+      return new Float32Array([
+        1-2*(y*y+z*z), 2*(x*y+z*w), 2*(x*z-y*w), 0,
+        2*(x*y-z*w), 1-2*(x*x+z*z), 2*(y*z+x*w), 0,
+        2*(x*z+y*w), 2*(y*z-x*w), 1-2*(x*x+y*y), 0,
+        0,0,0,1
+      ]);
+    }
+
+    const componentType = { 5121: Uint8Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
+    const typeSize = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
+
+    async function loadGLB(url) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('GLB HTTP ' + response.status);
+      const buffer = await response.arrayBuffer();
+      const dv = new DataView(buffer);
+      if (dv.getUint32(0, true) !== 0x46546C67) throw new Error('不是有效 GLB 文件');
+      const jsonLength = dv.getUint32(12, true);
+      const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, jsonLength)));
+      const binHeader = 20 + jsonLength;
+      const binLength = dv.getUint32(binHeader, true);
+      const binStart = binHeader + 8;
+      if (binStart + binLength > buffer.byteLength) throw new Error('GLB 数据不完整');
+
+      function accessorView(index) {
+        const accessor = json.accessors[index];
+        const view = json.bufferViews[accessor.bufferView];
+        const ArrayType = componentType[accessor.componentType];
+        const components = typeSize[accessor.type];
+        const start = binStart + (view.byteOffset || 0) + (accessor.byteOffset || 0);
+        return new ArrayType(buffer, start, accessor.count * components);
+      }
+      function imageFromTexture(textureIndex) {
+        const image = json.images[json.textures[textureIndex].source];
+        const view = json.bufferViews[image.bufferView];
+        const start = binStart + (view.byteOffset || 0);
+        return new Blob([buffer.slice(start, start + view.byteLength)], { type: image.mimeType || 'image/png' });
+      }
+
+      const node = json.nodes[json.scenes[json.scene || 0].nodes[0]];
+      const primitive = json.meshes[node.mesh].primitives[0];
+      const position = accessorView(primitive.attributes.POSITION);
+      const normal = accessorView(primitive.attributes.NORMAL);
+      const uv = accessorView(primitive.attributes.TEXCOORD_0);
+      const indices = accessorView(primitive.indices);
+
+      function makeBuffer(target, data) {
+        const buf = gl.createBuffer();
+        gl.bindBuffer(target, buf);
+        gl.bufferData(target, data, gl.STATIC_DRAW);
+        return buf;
+      }
+      const buffers = {
+        position: makeBuffer(gl.ARRAY_BUFFER, position),
+        normal: makeBuffer(gl.ARRAY_BUFFER, normal),
+        uv: makeBuffer(gl.ARRAY_BUFFER, uv),
+        indices: makeBuffer(gl.ELEMENT_ARRAY_BUFFER, indices)
+      };
+      const texture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      const bitmap = await createImageBitmap(imageFromTexture(primitive.material !== undefined ? json.materials[primitive.material].pbrMetallicRoughness.baseColorTexture.index : 1));
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      bitmap.close();
+      gl.uniform1i(locations.baseColor, 0);
+
+      return { buffers, texture, indexCount: indices.length, model: quaternionMatrix(node.rotation || [0,0,0,1]) };
+    }
+
+    let scene = null;
+    let yaw = 0.42, pitch = 0.18, distance = 0.18;
+    const target = [0, 0, 0];
+    let dragging = false, lastX = 0, lastY = 0;
+
+    canvas.addEventListener('pointerdown', e => {
+      dragging = true; lastX = e.clientX; lastY = e.clientY;
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      yaw -= (e.clientX - lastX) * 0.008;
+      pitch = Math.max(-1.15, Math.min(1.15, pitch + (e.clientY - lastY) * 0.008));
+      lastX = e.clientX; lastY = e.clientY;
+    });
+    canvas.addEventListener('pointerup', e => { dragging = false; canvas.releasePointerCapture(e.pointerId); });
+    canvas.addEventListener('pointercancel', () => { dragging = false; });
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      distance = Math.max(0.08, Math.min(0.5, distance * Math.exp(e.deltaY * 0.001)));
+    }, { passive: false });
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+      const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      gl.viewport(0, 0, w, h);
+    }
+
+    function bindAttribute(location, buffer, size) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
+    }
+
+    function render() {
+      resize();
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST);
+      gl.disable(gl.CULL_FACE);
+      if (!scene) { requestAnimationFrame(render); return; }
+      const eye = [
+        target[0] + distance * Math.cos(pitch) * Math.sin(yaw),
+        target[1] + distance * Math.sin(pitch),
+        target[2] + distance * Math.cos(pitch) * Math.cos(yaw)
+      ];
+      const projection = perspective(35 * Math.PI / 180, canvas.width / canvas.height, 0.01, 100);
+      const view = lookAt(eye, target, [0,1,0]);
+      gl.uniformMatrix4fv(locations.projection, false, projection);
+      gl.uniformMatrix4fv(locations.view, false, view);
+      gl.uniformMatrix4fv(locations.model, false, scene.model);
+      bindAttribute(locations.position, scene.buffers.position, 3);
+      bindAttribute(locations.normal, scene.buffers.normal, 3);
+      bindAttribute(locations.uv, scene.buffers.uv, 2);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, scene.buffers.indices);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D));
+      gl.drawElements(gl.TRIANGLES, scene.indexCount, gl.UNSIGNED_SHORT, 0);
+      requestAnimationFrame(render);
+    }
+
+    loadGLB('arowana.glb').then(result => {
+      scene = result;
+      fallback.style.display = 'none';
+      statusEl.textContent = '3D 模型已加载';
+      gl.bindTexture(gl.TEXTURE_2D, result.texture);
+      render();
+    }).catch(error => {
+      console.error(error);
+      statusEl.textContent = '3D 加载失败，当前显示渲染预览图';
+    });
+  })();
+  </script>
+</body>
+</html>

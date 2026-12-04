@@ -205,6 +205,11 @@ node scripts/custom-asset.mjs archive --id fish.rainbow  # 下线：资产移入
 `resize --width 1024 --height 1024` 和 `jpeg --formats png --quality 90`，最后运行
 `node scripts/fish-crawler-goby/bake-photo-orientation.mjs <压缩文件.glb> <输出文件.glb>` 烘焙朝向。
 
+自定义银龙鱼同样由用户提供的三张标本照生成，原始模型与参考图保存在
+`assets-src/source/fish/arowana/`。运行版 `assets-src/models/fish/arowana.glb` 压至
+23,082 面、1024² 内嵌 JPEG 贴图、1045 KB，清单体长 10 cm、数量 1 尾，使用通用顶点行波泳姿；
+原模型的发布许可尚待确认，确认前不要发布。
+
 鱼的接入不是"把模型丢进来"，而是按 [docs/P2-入缸标准.md](https://github.com/329604421/dsh-tiny-fish/blob/main/docs/P2-入缸标准.md) 过一遍体检：
 
 | 命令 | 作用 |

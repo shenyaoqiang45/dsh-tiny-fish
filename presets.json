@@ -836,7 +836,7 @@
         "facing": -1,
         "heightBase": 0.12,
         "heightStep": 0.03,
-        "strength": 0.45
+        "strength": 0.85
       }
     },
     {
@@ -863,7 +863,7 @@
         "heightBase": 0.05,
         "heightStep": 0.02,
         "facing": -1,
-        "strength": 0.45
+        "strength": 0.85
       }
     }
   ]

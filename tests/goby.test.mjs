@@ -70,7 +70,7 @@ test('interruption returns smoothly from midwater to a clear substrate position'
 });
 
 test('school prioritizes startle and feeding then resumes bottom behavior', () => {
-  const species = { id: 'fish.crawler-goby', rig: 'goby', textured: true, space: SPACE, motion: { strength: 0.45 } };
+  const species = { id: 'fish.crawler-goby', rig: 'goby', textured: true, space: SPACE, motion: { strength: 0.85 } };
   const school = new School(new THREE.Group(), species);
   const goby = new GobyPilot({ space: SPACE, collision: [], bottomOffset: 0.009, index: 0, random: randomSeed(3) });
   const position = new THREE.Vector3(goby.initial.x, goby.initial.y, goby.initial.z);
@@ -79,7 +79,7 @@ test('school prioritizes startle and feeding then resumes bottom behavior', () =
   const fish = {
     root, goby, position, previous: position.clone(), velocity: new THREE.Vector3(),
     feeding: new FeedingBehavior(0, 3), startle: new StartleBehavior(0, 5),
-    motionUniforms: [{ uSwimTime: { value: 0 }, uSwimStrength: { value: 0.45 } }],
+    motionUniforms: [{ uSwimTime: { value: 0 }, uSwimStrength: { value: 0.85 } }],
     phase: 0, speed: 0.42, height: 0.05, lane: 0,
     returnFrom: null, startleReturnTime: null,
   };

@@ -93,6 +93,104 @@ export function bakeBodyCoords(root, bounds) {
   });
 }
 
+/* ─────────────────────── 所有鱼共用的脊柱行波 ───────────────────────
+ * 旧实现只给同一截面的顶点加同一个侧向位移：整段一起平移，鱼身从吻端到
+ * 尾柄永远是一条直线，看起来像根棍子在左右滑。真鱼是「行波沿脊柱传播 +
+ * 每个截面按该处切线角旋转」，所以这里统一成：
+ *   1) 中线行波 swimOffset(u)，u = 0 头 → 1 尾，头部保留 0.12 基线（真鱼吻端会轻微摆）
+ *   2) 用中心差分求切线角，绕背腹轴旋转整个截面，法线同步旋转
+ *   3) 尾鳍滞后半拍、胸鳍独立划水
+ * 贴图鱼（texturedSwimMaterial）与程序化鱼皮（skinMaterial）共用同一段 GLSL，
+ * 保证每条鱼的泳姿模型一致；clownfish / neon-tetra 另有专用 rig，本身已带截面旋转。
+ * ──────────────────────────────────────────────────────────────────── */
+const SWIM_UNIFORMS_GLSL = /* glsl */`
+uniform float uSwimTime; uniform float uSwimPhase;
+uniform int uSwimAlong; uniform int uSwimLift; uniform int uSwimLateral;
+uniform float uSwimDorsal; uniform float uSwimBodyLength;
+uniform float uSwimBodyHeight; uniform float uSwimBodyWidth;
+uniform float uSwimTailAtMax; uniform float uSwimStrength;
+float swimAxis(vec3 p, int i) { return i == 0 ? p.x : (i == 1 ? p.y : p.z); }
+vec3 swimMask(int i) { return i == 0 ? vec3(1.0, 0.0, 0.0) : (i == 1 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0)); }
+// 行波从头向尾传播；二次谐波打散单频正弦的木偶感
+float swimWave(float u, float t) {
+  return sin(t - u * 3.80) + 0.18 * sin(2.0 * t - u * 7.60 + 0.55);
+}
+// 头部保留 0.16 基线；包络用 1.35 次而非平方，让身体中段也明显参与行波，
+// 否则只有尾柄在动，前 2/3 身体仍会被读成「一条直线」。
+float swimEnvelope(float u) {
+  float e = smoothstep(0.0, 0.94, u);
+  return 0.16 + 0.84 * pow(e, 1.35);
+}
+float swimOffset(float u, float t) {
+  return swimWave(u, t) * swimEnvelope(u) * uSwimBodyLength * 0.10 * uSwimStrength;
+}
+`;
+
+/** 在 <beginnormal_vertex> 之后计算行波状态，并让法线跟着截面转。 */
+const SWIM_SETUP_GLSL = /* glsl */`
+  float swimAlongC = clamp(swimAxis(aBody, uSwimAlong), 0.0, 1.0);
+  float swimLiftC = clamp(swimAxis(aBody, uSwimLift), 0.0, 1.0);
+  float swimSideC = clamp(swimAxis(aBody, uSwimLateral), 0.0, 1.0);
+  float swimDorsal = uSwimDorsal > 0.0 ? swimLiftC : 1.0 - swimLiftC;
+  // uSwimTailAtMax 标记「头在体轴最大值端」，取绝对距离后 swimU 恒为 0(头)..1(尾)
+  float swimU = abs(uSwimTailAtMax - swimAlongC);
+  float swimT = uSwimTime * 5.4 + uSwimPhase;
+  float swimDir = uSwimTailAtMax > 0.5 ? -1.0 : 1.0;
+  float swimOff = swimOffset(swimU, swimT);
+  float swimDu = 0.025;
+  float swimOffA = swimOffset(max(swimU - swimDu, 0.0), swimT);
+  float swimOffB = swimOffset(min(swimU + swimDu, 1.0), swimT);
+  float swimTheta = atan((swimOffB - swimOffA) * swimDir / max(2.0 * swimDu * uSwimBodyLength, 1e-5));
+  swimTheta = clamp(swimTheta, -0.50, 0.50);
+  float swimCz = cos(swimTheta), swimSz = sin(swimTheta);
+  vec3 swimAlongMask = swimMask(uSwimAlong);
+  vec3 swimLatMask = swimMask(uSwimLateral);
+  // 用归一化体坐标反推侧向距离，不依赖模型局部原点是否居中
+  float swimLatRel = (swimSideC - 0.5) * uSwimBodyWidth;
+  float nAlong = swimAxis(objectNormal, uSwimAlong);
+  float nLat = swimAxis(objectNormal, uSwimLateral);
+  objectNormal += swimAlongMask * (nAlong * (swimCz - 1.0) + nLat * swimSz)
+                + swimLatMask * (-nAlong * swimSz + nLat * (swimCz - 1.0));
+`;
+
+/** 在 <begin_vertex> 之后施加截面旋转、中线位移与鳍的附加摆动。 */
+const SWIM_POSITION_GLSL = /* glsl */`
+  transformed += swimAlongMask * (swimLatRel * swimSz)
+               + swimLatMask * (swimLatRel * (swimCz - 1.0) + swimOff);
+  float swimFin = smoothstep(0.72, 0.98, swimU);
+  float swimTailLag = sin(swimT - 3.35) + 0.20 * sin(2.0 * swimT - 5.9);
+  transformed += swimLatMask * (swimFin * swimTailLag * uSwimBodyLength * 0.048 * uSwimStrength);
+  transformed += swimMask(uSwimLift) * (swimFin * sin(swimT * 1.5 - 1.2) * uSwimBodyHeight * 0.016 * uSwimStrength);
+  // 胸鳍窗口落在鳃后约 27% 体长（旧实现用 1-u，误落在身体后段）
+  float swimPect = exp(-pow((swimU - 0.27) / 0.125, 2.0))
+                 * exp(-pow((swimDorsal - 0.42) / 0.22, 2.0))
+                 * smoothstep(0.63, 0.96, abs(swimSideC * 2.0 - 1.0));
+  float swimBeat = sin(uSwimTime * 10.8 + uSwimPhase * 1.7) + 0.22 * sin(uSwimTime * 21.6 + 0.8);
+  transformed += swimMask(uSwimLift) * (swimPect * swimBeat * uSwimBodyHeight * 0.042 * uSwimStrength);
+  transformed += swimLatMask * (swimPect * cos(uSwimTime * 10.8 + uSwimPhase * 1.7) * uSwimBodyLength * 0.014 * uSwimStrength);
+`;
+
+/** 每条鱼一套泳姿 uniform；time / strength 由 School.update 每帧驱动，其余静态。 */
+function createSwimUniforms(species, bounds, phase) {
+  const { along, lift, dorsal = 1 } = species.axis;
+  const lateral = 3 - along - lift;
+  const motion = species.motion ?? {};
+  const sizeOf = axis => bounds.size[['x', 'y', 'z'][axis]] || 1;
+  return {
+    uSwimTime: { value: 0 },
+    uSwimPhase: { value: phase },
+    uSwimAlong: { value: along },
+    uSwimLift: { value: lift },
+    uSwimLateral: { value: lateral },
+    uSwimDorsal: { value: dorsal },
+    uSwimBodyLength: { value: sizeOf(along) },
+    uSwimBodyHeight: { value: sizeOf(lift) },
+    uSwimBodyWidth: { value: sizeOf(lateral) },
+    uSwimTailAtMax: { value: (species.facing ?? 1) > 0 ? 1 : 0 },
+    uSwimStrength: { value: motion.strength ?? 1 },
+  };
+}
+
 /**
  * 程序化鱼皮：四层叠加，注入到标准 PBR 材质里，保留蒙皮、阴影与色调映射。
  *
@@ -102,7 +200,7 @@ export function bakeBodyCoords(root, bounds) {
  * 四层分别解决四个"真鱼感"来源：
  * 反荫蔽（背深腹浅）→ 掠食者从上下看会误判轮廓；鳞片 → 各向异性高光；侧线 → 物种识别；虹彩 → 鳞膜干涉。
  */
-export function skinMaterial(params, bounds, region) {
+export function skinMaterial(params, bounds, region, swimUniforms = null) {
   const isFin = region > 0.5;
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -133,17 +231,27 @@ export function skinMaterial(params, bounds, region) {
 
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
+    if (swimUniforms) Object.assign(shader.uniforms, swimUniforms);
 
-    shader.vertexShader = `
-      attribute vec3 aBody; attribute float aRegion;
-      varying vec3 vBody; varying float vFishRegion;
-    ` + shader.vertexShader.replace(
+    let vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
        // aBody 是 bind pose 的体坐标：纹理随骨骼变形而弯曲，正是鱼皮该有的行为
        vBody = aBody;
-       vFishRegion = aRegion;`,
+       vFishRegion = aRegion;
+       ${swimUniforms ? SWIM_POSITION_GLSL : ''}`,
     );
+    if (swimUniforms) {
+      vertexShader = vertexShader.replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>\n${SWIM_SETUP_GLSL}`,
+      );
+    }
+    shader.vertexShader = `
+      attribute vec3 aBody; attribute float aRegion;
+      varying vec3 vBody; varying float vFishRegion;
+      ${swimUniforms ? SWIM_UNIFORMS_GLSL : ''}
+    ` + vertexShader;
 
     shader.fragmentShader = `
       uniform int uAlong; uniform int uLift; uniform float uDorsal;
@@ -196,7 +304,8 @@ export function skinMaterial(params, bounds, region) {
         roughnessFactor *= 1.0 - 0.35 * fishPlate + 0.2 * (1.0 - fishShade);
       `);
   };
-  material.customProgramCacheKey = () => 'fish-skin-v1';
+  material.customProgramCacheKey = () => swimUniforms ? 'fish-skin-bend-v2' : 'fish-skin-v1';
+  material.userData.swimUniforms = swimUniforms;
   return material;
 }
 
@@ -212,67 +321,16 @@ export function texturedSwimMaterial(source, species, bounds, phase = 0) {
   material.metalness = 0;
   material.envMapIntensity = 0.48;
   material.side = THREE.DoubleSide;
-  const { along, lift, dorsal = 1 } = species.axis;
-  const lateral = 3 - along - lift;
-  const motion = species.motion ?? {};
-  const gobyStrength = species.rig === 'goby' ? ' * uSwimStrength' : '';
-  const uniforms = {
-    uSwimTime: { value: 0 },
-    uSwimPhase: { value: phase },
-    uSwimAlong: { value: along },
-    uSwimLift: { value: lift },
-    uSwimDorsal: { value: dorsal },
-    uSwimLateral: { value: lateral },
-    uSwimBodyLength: { value: bounds.size[['x', 'y', 'z'][along]] || 1 },
-    uSwimBodyHeight: { value: bounds.size[['x', 'y', 'z'][lift]] || 1 },
-    uSwimTailAtMax: { value: (species.facing ?? 1) > 0 ? 1 : 0 },
-    uSwimStrength: { value: motion.strength ?? 1 },
-  };
+  const uniforms = createSwimUniforms(species, bounds, phase);
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
+    const vertexShader = shader.vertexShader
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${SWIM_SETUP_GLSL}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${SWIM_POSITION_GLSL}`);
     shader.vertexShader = `
       attribute vec3 aBody;
-      uniform float uSwimTime; uniform float uSwimPhase;
-      uniform int uSwimAlong; uniform int uSwimLift; uniform int uSwimLateral;
-      uniform float uSwimDorsal; uniform float uSwimBodyLength; uniform float uSwimBodyHeight;
-      uniform float uSwimTailAtMax; uniform float uSwimStrength;
-      float swimAxis(vec3 p, int i) { return i == 0 ? p.x : (i == 1 ? p.y : p.z); }
-      vec3 swimMask(int i) {
-        return i == 0 ? vec3(1.0, 0.0, 0.0) : (i == 1 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0));
-      }
-    ` + shader.vertexShader.replace('#include <begin_vertex>', `
-      #include <begin_vertex>
-      float swimAlong = clamp(swimAxis(aBody, uSwimAlong), 0.0, 1.0);
-      float swimLift = clamp(swimAxis(aBody, uSwimLift), 0.0, 1.0);
-      float swimSide = clamp(swimAxis(aBody, uSwimLateral), 0.0, 1.0);
-      float swimTail = abs(uSwimTailAtMax - swimAlong);
-      float swimDorsal = uSwimDorsal > 0.0 ? swimLift : 1.0 - swimLift;
-      float swimT = uSwimTime * 5.4 + uSwimPhase;
-
-      // 头部仅保留极轻微回收，振幅向尾部平滑增加；二次谐波避免正弦木偶感。
-      float swimBodyWeight = smoothstep(0.12, 0.96, swimTail);
-      float swimWave = sin(swimT - swimTail * 2.65)
-        + 0.16 * sin(swimT * 2.0 - swimTail * 5.3 + 0.45);
-      float swimBody = swimWave * swimBodyWeight * swimBodyWeight;
-      transformed += swimMask(uSwimLateral) * (swimBody * uSwimBodyLength * 0.035 * uSwimStrength);
-
-      // 尾鳍比尾部身体晚半拍，并带很小的上下弹性，不像刚性扇子。
-      float swimFin = smoothstep(0.73, 0.98, swimTail);
-      float swimTailLag = sin(swimT - 3.35) + 0.2 * sin(swimT * 2.0 - 5.9);
-      transformed += swimMask(uSwimLateral) * (swimFin * swimTailLag * uSwimBodyLength * 0.032 * uSwimStrength);
-      transformed += swimMask(uSwimLift) * (swimFin * sin(swimT * 1.5 - 1.2) * uSwimBodyHeight * 0.014${gobyStrength});
-
-      // 胸鳍位于鳃后、腹部略下、体侧两端；只驱动该空间窗口里的顶点。
-      float swimHead = 1.0 - swimTail;
-      float swimPectoralX = exp(-pow((swimHead - 0.30) / 0.115, 2.0));
-      float swimPectoralY = exp(-pow((swimDorsal - 0.42) / 0.22, 2.0));
-      float swimPectoralZ = smoothstep(0.63, 0.96, abs(swimSide * 2.0 - 1.0));
-      float swimPectoral = swimPectoralX * swimPectoralY * swimPectoralZ;
-      float swimBeat = sin(uSwimTime * 10.8 + uSwimPhase * 1.7)
-        + 0.22 * sin(uSwimTime * 21.6 + 0.8);
-      transformed += swimMask(uSwimLift) * (swimPectoral * swimBeat * uSwimBodyHeight * 0.042 * uSwimStrength);
-      transformed += swimMask(uSwimLateral) * (swimPectoral * cos(uSwimTime * 10.8 + uSwimPhase * 1.7) * uSwimBodyLength * 0.014${gobyStrength});
-    `);
+      ${SWIM_UNIFORMS_GLSL}
+    ` + vertexShader;
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
       #include <map_fragment>
       // 缸内光量偏高：只压橙色区域，不把白带一起染灰。
@@ -280,7 +338,7 @@ export function texturedSwimMaterial(source, species, bounds, phase = 0) {
       diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.72, 0.66), clownOrange);
     `);
   };
-  material.customProgramCacheKey = () => species.rig === 'goby' ? 'goby-swim-v1' : 'clownfish-swim-v1';
+  material.customProgramCacheKey = () => 'textured-swim-bend-v2';
   material.userData.swimUniforms = uniforms;
   return material;
 }
@@ -403,7 +461,13 @@ export class School {
             node.material = texturedSwimMaterial(node.material, this.species, bounds, phase);
             motionUniforms.push(node.material.userData.swimUniforms);
           } else {
-            node.material = skinMaterial(skinParams, { min: bounds.min.clone(), size: bounds.size.clone() }, isFin ? 1 : 0);
+            // 程序化鱼皮过去完全没有顶点变形，是「直棍」最明显的一条路径；
+            // 现在与贴图鱼共用同一套脊柱行波 uniform。
+            const swimUniforms = createSwimUniforms(this.species, bounds, phase);
+            node.material = skinMaterial(
+              skinParams, { min: bounds.min.clone(), size: bounds.size.clone() }, isFin ? 1 : 0, swimUniforms,
+            );
+            motionUniforms.push(swimUniforms);
           }
           node.castShadow = true;
           node.frustumCulled = false; // 蒙皮/顶点后包围盒会失准，避免离屏被裁掉
@@ -621,11 +685,13 @@ export class School {
         const yaw = Math.atan2(-dir.z, dir.x);
         const pitch = Math.asin(THREE.MathUtils.clamp(dir.y / dir.length(), -0.6, 0.6));
         f.heading = yaw;
-        const micro = this.species.textured ? 1 : 0;
+        // 摆头与尾拍同频：真鱼吻端会随脊柱行波轻微反摆，不是刚体直推。
+        // 所有鱼（含非贴图鱼皮）都参与，clownfish 由自己的 pilot 单独驱动。
+        const beat = this.time * 5.4 * f.speed + f.phase;
         f.root.rotation.set(
-          Math.sin(this.time * 5.4 + f.phase) * 0.008 * micro,
-          yaw + Math.sin(this.time * 0.83 + f.phase) * 0.012 * micro,
-          pitch * 0.32 + Math.sin(this.time * 0.67 + f.phase * 1.3) * 0.018 * micro,
+          Math.sin(beat) * 0.014,
+          yaw + Math.sin(beat) * 0.042,
+          pitch * 0.32 + Math.sin(this.time * 0.67 + f.phase * 1.3) * 0.018,
         );
       } else if (isGoby && f.goby.state === 'rest') {
         f.root.rotation.x *= Math.max(0, 1 - dt * 5);

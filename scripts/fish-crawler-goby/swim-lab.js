@@ -1,7 +1,7 @@
-// 泳姿对照台：同一条爬地虎、同一台相机，只改 uSwimTime 与 uSwimTailAtMax。
-// 上排 = 修复前的旧值（facing -1 → 1，头摆尾不动），下排 = 修复后的引擎值（0，尾摆头稳定）。
-// 鱼静止不动，任何像素变化都只能来自顶点行波；俯视是为了让横向行波落在屏幕平面内。
-// 上排振幅放大到 3 倍便于看出错误，下排使用清单中的实际振幅。
+// 泳姿对照台：同一条爬地虎、同一台相机，只改 uSwimTime 与强度。
+// 上排 = 清单实际强度 0.85（舒缓鱼），下排 = 活跃鱼强度 1.0。
+// 鱼静止不动，任何像素变化都只能来自顶点行波；俯视是为了让脊柱弯曲落在屏幕平面内。
+// 用来验收「截面旋转的脊柱行波」：四个相位里鱼身应呈连续 S 形，而不是一根左右平移的直棍。
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -65,8 +65,8 @@ async function main() {
   const phases = [0, 0.29, 0.58, 0.87];
   const uniforms = material.userData.swimUniforms;
   for (let row = 0; row < ROWS; row++) {
-    uniforms.uSwimTailAtMax.value = row === 0 ? 1 : 0;
-    uniforms.uSwimStrength.value = row === 0 ? 3 : 0.45;
+    // uSwimTailAtMax 保持材质按 species.facing 推导的值，不再手动翻转
+    uniforms.uSwimStrength.value = row === 0 ? 0.85 : 1.0;
     for (let col = 0; col < COLS; col++) {
       uniforms.uSwimTime.value = phases[col];
       renderer.setViewport(col * TILE, (ROWS - 1 - row) * TILE, TILE, TILE);
@@ -74,6 +74,11 @@ async function main() {
       renderer.render(scene, camera);
     }
   }
+  window.__info = {
+    cacheKey: material.customProgramCacheKey(),
+    headAtMax: uniforms.uSwimTailAtMax.value,
+    bodyWidth: uniforms.uSwimBodyWidth.value,
+  };
   window.__ready = true;
 }
 

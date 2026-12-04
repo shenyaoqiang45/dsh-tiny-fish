@@ -5,6 +5,7 @@ releases/*.tgz
 # 本机调试产物（截图、探针录屏、已下线的历史资产）
 .screenshots/
 .probe/
+scripts/**/.probe.*
 docs/evidence/
 
 # 素材中间态：137 MB 的参考照片与渲染中间图，不进仓库

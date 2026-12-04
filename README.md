@@ -198,7 +198,8 @@ node scripts/custom-asset.mjs archive --id fish.rainbow  # 下线：资产移入
 自定义爬地虎使用用户提供的图生 3D 模型，原始文件为 `assets-src/source/fish/crawler-goby/goby.glb`，
 参考图及原始预览文件保存在同一物种目录；
 运行版压至 8,000 面和 1024² 内嵌贴图；平时在砂面停驻并短距离窜游，
-会避开造景，投喂或受惊后平滑回到底部。外观仍使用通用贴图变形，不是独立的鳍部骨骼动画。
+会避开造景，投喂或受惊后平滑回到底部。外观走通用脊柱行波（截面旋转 + 行波中线位移），
+不是独立的鳍部骨骼动画。
 原模型的发布许可尚待确认，确认前不要发布。程序化旧版保存在
 `scripts/fish-crawler-goby/procedural-goby.glb`，生成脚本不会覆盖运行版。
 重建运行版依次用 glTF Transform 4.5.1 的 `simplify --ratio 0.1 --error 0.01`、
@@ -207,8 +208,19 @@ node scripts/custom-asset.mjs archive --id fish.rainbow  # 下线：资产移入
 
 自定义银龙鱼同样由用户提供的三张标本照生成，原始模型与参考图保存在
 `assets-src/source/fish/arowana/`。运行版 `assets-src/models/fish/arowana.glb` 压至
-23,082 面、1024² 内嵌 JPEG 贴图、1045 KB，清单体长 10 cm、数量 1 尾，使用通用顶点行波泳姿；
+23,082 面、1024² 内嵌 JPEG 贴图、1045 KB，清单体长 10 cm、数量 1 尾，使用通用脊柱行波泳姿；
 原模型的发布许可尚待确认，确认前不要发布。
+
+### 鱼群泳姿
+
+所有鱼的通用顶点泳姿统一在 `src/fish.js`：行波沿体轴从头向尾传播，每个截面按该处
+切线角绕背腹轴旋转、法线同步旋转，鱼身因此呈连续 S 形，而不是整段同向平移的「直棍」；
+头部保留小幅基线摆动，尾鳍滞后半拍，胸鳍在鳃后约 27% 体长独立划水，整条鱼的摆头与
+尾拍同频。贴图鱼（`textured: true`）与程序化鱼皮鱼共用同一套 GLSL 与 uniform；小丑鱼、
+红绿灯沿用各自带分区鳍权重的专用 rig（本身已含截面旋转与摆头）。清单 `params.strength`
+控制摆幅，舒缓/底栖鱼取 0.85、活跃鱼可取 1.0，虾虎停驻休息时收敛到 0.08 倍。
+改动泳姿后用 `node scripts/fish-crawler-goby/swim-lab.mjs` 验收：四相位 × 两档强度的
+俯视对照图里，鱼身应连续弯曲，不能只剩尾尖在动。
 
 鱼的接入不是"把模型丢进来"，而是按 [docs/P2-入缸标准.md](https://github.com/329604421/dsh-tiny-fish/blob/main/docs/P2-入缸标准.md) 过一遍体检：
 

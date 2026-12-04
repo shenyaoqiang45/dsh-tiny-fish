@@ -922,7 +922,8 @@ function setup(container, options, renderer, resources) {
             species: entry.school.species.id, x: f.root.position.x, y: f.root.position.y, z: f.root.position.z,
             yaw: f.root.rotation.y, rx: f.root.rotation.x, rz: f.root.rotation.z,
             fx: fwd.x, fy: fwd.y, fz: fwd.z,
-            behavior: f.startle?.active ? f.startle.state : f.feeding?.state ?? 'cruise',
+            behavior: f.startle?.active ? f.startle.state
+              : f.feeding?.active ? f.feeding.state : f.goby?.state ?? f.feeding?.state ?? 'cruise',
             feeding: f.feeding?.state ?? 'cruise', reaction: f.startle?.state ?? 'calm',
             reactionTarget: f.startle?.target ? { ...f.startle.target } : null,
             reactionIntensity: f.startle?.intensity ?? 0, startles: f.startle?.events ?? 0,

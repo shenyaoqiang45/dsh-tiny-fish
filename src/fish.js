@@ -11,6 +11,7 @@ import {
 import { constrainToScape } from './scape-data.js';
 import { FeedingBehavior } from './feeding.js';
 import { StartleBehavior } from './startle.js';
+import { GobyPilot } from './goby.js';
 
 /**
  * 入缸管线：GLB -> 重标定 -> 程序化鱼皮 -> 群游行为。
@@ -214,6 +215,7 @@ export function texturedSwimMaterial(source, species, bounds, phase = 0) {
   const { along, lift, dorsal = 1 } = species.axis;
   const lateral = 3 - along - lift;
   const motion = species.motion ?? {};
+  const gobyStrength = species.rig === 'goby' ? ' * uSwimStrength' : '';
   const uniforms = {
     uSwimTime: { value: 0 },
     uSwimPhase: { value: phase },
@@ -223,7 +225,7 @@ export function texturedSwimMaterial(source, species, bounds, phase = 0) {
     uSwimLateral: { value: lateral },
     uSwimBodyLength: { value: bounds.size[['x', 'y', 'z'][along]] || 1 },
     uSwimBodyHeight: { value: bounds.size[['x', 'y', 'z'][lift]] || 1 },
-    uSwimTailAtMax: { value: (species.facing ?? 1) > 0 ? 0 : 1 },
+    uSwimTailAtMax: { value: (species.facing ?? 1) > 0 ? 1 : 0 },
     uSwimStrength: { value: motion.strength ?? 1 },
   };
   material.onBeforeCompile = shader => {
@@ -258,7 +260,7 @@ export function texturedSwimMaterial(source, species, bounds, phase = 0) {
       float swimFin = smoothstep(0.73, 0.98, swimTail);
       float swimTailLag = sin(swimT - 3.35) + 0.2 * sin(swimT * 2.0 - 5.9);
       transformed += swimMask(uSwimLateral) * (swimFin * swimTailLag * uSwimBodyLength * 0.032 * uSwimStrength);
-      transformed += swimMask(uSwimLift) * (swimFin * sin(swimT * 1.5 - 1.2) * uSwimBodyHeight * 0.014);
+      transformed += swimMask(uSwimLift) * (swimFin * sin(swimT * 1.5 - 1.2) * uSwimBodyHeight * 0.014${gobyStrength});
 
       // 胸鳍位于鳃后、腹部略下、体侧两端；只驱动该空间窗口里的顶点。
       float swimHead = 1.0 - swimTail;
@@ -269,7 +271,7 @@ export function texturedSwimMaterial(source, species, bounds, phase = 0) {
       float swimBeat = sin(uSwimTime * 10.8 + uSwimPhase * 1.7)
         + 0.22 * sin(uSwimTime * 21.6 + 0.8);
       transformed += swimMask(uSwimLift) * (swimPectoral * swimBeat * uSwimBodyHeight * 0.042 * uSwimStrength);
-      transformed += swimMask(uSwimLateral) * (swimPectoral * cos(uSwimTime * 10.8 + uSwimPhase * 1.7) * uSwimBodyLength * 0.014);
+      transformed += swimMask(uSwimLateral) * (swimPectoral * cos(uSwimTime * 10.8 + uSwimPhase * 1.7) * uSwimBodyLength * 0.014${gobyStrength});
     `);
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
       #include <map_fragment>
@@ -278,7 +280,7 @@ export function texturedSwimMaterial(source, species, bounds, phase = 0) {
       diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.72, 0.66), clownOrange);
     `);
   };
-  material.customProgramCacheKey = () => 'clownfish-swim-v1';
+  material.customProgramCacheKey = () => species.rig === 'goby' ? 'goby-swim-v1' : 'clownfish-swim-v1';
   material.userData.swimUniforms = uniforms;
   return material;
 }
@@ -360,6 +362,11 @@ export class School {
       const phase = (i / this.loadCount) * Math.PI * 2 + this.seedParts;
       const instance = this.loadCount > 1 ? cloneSkinned(proto) : proto;
       const { outer } = normalize(instance, this.species.targetLength, this.species.facing ?? 1);
+      const goby = this.species.rig === 'goby' ? new GobyPilot({
+        space: this.species.space, collision: this.collision,
+        bottomOffset: Math.max(0, -measure(outer, 'world', outer).box.min.y), index: i,
+        occupied: this.fish.map(fish => fish.position),
+      }) : null;
 
       // 普通鱼使用程序化鱼皮；带高质量贴图的素材保留原色，仅叠加顶点泳姿。
       const motionUniforms = [];
@@ -414,6 +421,8 @@ export class School {
       }
 
       this.tank.add(outer);
+      const initial = goby ? new THREE.Vector3(goby.initial.x, goby.initial.y, goby.initial.z) : this.pathAt(phase);
+      if (goby) outer.position.copy(initial);
       this.fish.push({
         root: outer,
         mixer,
@@ -421,13 +430,14 @@ export class School {
         motionUniforms,
         state,
         pilot,
+        goby,
         phase,
         lane: (i % 2 === 0 ? 1 : -1) * (0.012 + (i % 3) * 0.009),
         // 物种可有各自的泳层与巡航速度，仍保留个体间的小差异
         height: (this.species.heightBase ?? 0.12) + (i % 3) * (this.species.heightStep ?? 0.028),
         speed: (this.species.cruise ?? 0.9) + (i % 4) * 0.06,
-        position: this.pathAt(phase).clone(),
-        previous: this.pathAt(phase).clone(),
+        position: initial.clone(),
+        previous: initial.clone(),
         velocity: new THREE.Vector3(),
         returnFrom: null,
         startleReturnTime: null,
@@ -478,6 +488,7 @@ export class School {
       return;
     }
     const isNeon = this.species.rig === 'neon-tetra';
+    const isGoby = this.species.rig === 'goby';
     const { minX, maxX, minZ, maxZ, floorY, waterY } = this.species.space;
     const margin = 0.026; // 约半个体长，避免鱼头探出玻璃
 
@@ -510,7 +521,8 @@ export class School {
         space: this.species.space, eatRadius: 0.021, approachRadius: 0.014,
       }) : null;
       const returning = behavior?.state === 'scatter'
-        && behavior.stateTime >= behavior.scatterDuration - 1.15;
+        && behavior.stateTime >= behavior.scatterDuration - 1.15 && !isGoby;
+      if (isGoby && (startle.active || behavior?.active)) f.goby.suspend();
 
       if (startle.active) {
         f.returnFrom = null;
@@ -540,9 +552,10 @@ export class School {
         f.velocity.lerp(desired, Math.min(1, dt * response));
         f.position.addScaledVector(f.velocity, dt);
         f.position.x = THREE.MathUtils.clamp(f.position.x, minX + margin, maxX - margin);
-        f.position.y = THREE.MathUtils.clamp(f.position.y, floorY + 0.022, waterY - 0.016);
+        f.position.y = THREE.MathUtils.clamp(f.position.y, isGoby ? f.goby.bottomY : floorY + 0.022, waterY - 0.016);
         f.position.z = THREE.MathUtils.clamp(f.position.z, minZ + margin, maxZ - margin);
         f.position.copy(constrainToScape(f.position, this.collision, 0.007));
+        if (isGoby && f.position.y < f.goby.bottomY) f.position.copy(f.previous);
       } else if (returning) {
         // 散开的最后一秒融回解析群游路径，避免食物吃完后位置瞬移。
         if (!f.returnFrom) f.returnFrom = f.position.clone();
@@ -580,10 +593,11 @@ export class School {
         f.velocity.lerp(desired, Math.min(1, dt * (behavior.state === 'notice' ? 3.2 : 5.4)));
         f.position.addScaledVector(f.velocity, dt);
         f.position.x = THREE.MathUtils.clamp(f.position.x, minX + margin, maxX - margin);
-        f.position.y = THREE.MathUtils.clamp(f.position.y, floorY + 0.022, waterY - 0.016);
+        f.position.y = THREE.MathUtils.clamp(f.position.y, isGoby ? f.goby.bottomY : floorY + 0.022, waterY - 0.016);
         f.position.z = THREE.MathUtils.clamp(f.position.z, minZ + margin, maxZ - margin);
         f.position.copy(constrainToScape(f.position, this.collision, 0.007));
-      } else if (f.startleReturnTime !== null && f.returnFrom) {
+        if (isGoby && f.position.y < f.goby.bottomY) f.position.copy(f.previous);
+      } else if (!isGoby && f.startleReturnTime !== null && f.returnFrom) {
         f.startleReturnTime += dt;
         const progress = THREE.MathUtils.clamp(f.startleReturnTime / 1.05, 0, 1);
         const eased = progress * progress * (3 - 2 * progress);
@@ -594,7 +608,7 @@ export class School {
       } else {
         f.returnFrom = null;
         f.startleReturnTime = null;
-        f.position.copy(path);
+        f.position.copy(isGoby ? f.goby.update(dt, f.position) : path);
         f.velocity.copy(f.position).sub(f.previous).divideScalar(Math.max(dt, 1e-4));
       }
 
@@ -613,6 +627,9 @@ export class School {
           yaw + Math.sin(this.time * 0.83 + f.phase) * 0.012 * micro,
           pitch * 0.32 + Math.sin(this.time * 0.67 + f.phase * 1.3) * 0.018 * micro,
         );
+      } else if (isGoby && f.goby.state === 'rest') {
+        f.root.rotation.x *= Math.max(0, 1 - dt * 5);
+        f.root.rotation.z *= Math.max(0, 1 - dt * 5);
       }
       f.root.position.copy(f.position);
       const activity = THREE.MathUtils.clamp(f.velocity.length() / 0.12, 0, 1);
@@ -624,7 +641,14 @@ export class School {
           : behavior?.state === 'compete' ? 0.68 : 0.48 + activity * 0.15;
         f.state.amp.value += (ampTarget + 0.04 * Math.sin(this.time * 0.6 + f.phase) - f.state.amp.value) * Math.min(1, dt * 5);
       }
-      for (const uniforms of f.motionUniforms) uniforms.uSwimTime.value = this.time * f.speed;
+      for (const uniforms of f.motionUniforms) {
+        uniforms.uSwimTime.value = this.time * f.speed;
+        if (isGoby) {
+          const base = this.species.motion?.strength ?? 1;
+          const strength = !startle.active && !behavior?.active && f.goby.state === 'rest' ? base * 0.08 : base;
+          uniforms.uSwimStrength.value += (strength - uniforms.uSwimStrength.value) * Math.min(1, dt * 5);
+        }
+      }
       f.mixer?.update(dt);
     }
     this.time += dt;

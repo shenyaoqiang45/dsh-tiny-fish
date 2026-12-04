@@ -811,6 +811,33 @@
         "maxHeightCm": 20,
         "maxSpreadCm": 5.4
       }
+    },
+    {
+      "id": "fish.crawler-goby",
+      "category": "fish",
+      "version": 1,
+      "sourceType": "glb",
+      "displayName": "爬地虎",
+      "origin": "custom",
+      "createdAt": "2026-12-03T09:34:05.932Z",
+      "license": "",
+      "author": "用户提供",
+      "source": "assets-src/models/fish/crawler-goby.glb",
+      "file": "custom-bundle",
+      "triangles": 8000,
+      "textures": 1024,
+      "animations": [],
+      "params": {
+        "targetLength": 0.055,
+        "count": 3,
+        "cruise": 0.42,
+        "rig": "goby",
+        "textured": true,
+        "heightBase": 0.05,
+        "heightStep": 0.02,
+        "facing": -1,
+        "strength": 0.45
+      }
     }
   ]
 }

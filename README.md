@@ -193,6 +193,15 @@ node scripts/custom-asset.mjs archive --id fish.rainbow  # 下线：资产移入
 `ClownfishPilot` 负责悬停 / 巡游 / 冲刺。程序化 15,336 面版本保留为备选，生成器输出到
 `scripts/clownfish/alternates/`，不覆盖正式资产。详见 [docs/P2-小丑鱼重制.md](https://github.com/329604421/dsh-tiny-fish/blob/main/docs/P2-小丑鱼重制.md)。
 
+自定义爬地虎使用用户提供的图生 3D 模型，原始文件为 `assets-src/output/goby.glb`；
+运行版压至 8,000 面和 1024² 内嵌贴图；平时在砂面停驻并短距离窜游，
+会避开造景，投喂或受惊后平滑回到底部。外观仍使用通用贴图变形，不是独立的鳍部骨骼动画。
+原模型的发布许可尚待确认，确认前不要发布。程序化旧版保存在
+`scripts/fish-crawler-goby/procedural-goby.glb`，生成脚本不会覆盖运行版。
+重建运行版依次用 glTF Transform 4.5.1 的 `simplify --ratio 0.1 --error 0.01`、
+`resize --width 1024 --height 1024` 和 `jpeg --formats png --quality 90`，最后运行
+`node scripts/fish-crawler-goby/bake-photo-orientation.mjs <压缩文件.glb> <输出文件.glb>` 烘焙朝向。
+
 鱼的接入不是"把模型丢进来"，而是按 [docs/P2-入缸标准.md](https://github.com/329604421/dsh-tiny-fish/blob/main/docs/P2-入缸标准.md) 过一遍体检：
 
 | 命令 | 作用 |

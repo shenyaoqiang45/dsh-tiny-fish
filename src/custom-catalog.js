@@ -181,6 +181,8 @@ export function customSpeciesOf(preset) {
     rig: typeof params.rig === 'string' ? params.rig : 'smooth',
     textured: params.textured !== false,
     cruise: number(params.cruise, 0.7),
+    // 底栖鱼（虾虎等）用 strength < 1 压低顶点行波振幅：身体近乎平直，摆幅集中在尾柄
+    motion: { strength: number(params.strength, 1) },
     heightBase: number(params.heightBase, 0.1),
     heightStep: number(params.heightStep, 0.03),
     // 游动空间必须与内置鱼群完全同一份米制契约。TANK_BOX 是给清单/资产体检用的

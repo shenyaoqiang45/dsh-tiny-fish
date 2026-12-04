@@ -103,23 +103,27 @@ export function bakeBodyCoords(root, bounds) {
  * 贴图鱼（texturedSwimMaterial）与程序化鱼皮（skinMaterial）共用同一段 GLSL，
  * 保证每条鱼的泳姿模型一致；clownfish / neon-tetra 另有专用 rig，本身已带截面旋转。
  * ──────────────────────────────────────────────────────────────────── */
+const SWIM_RATE = 5.4;
 const SWIM_UNIFORMS_GLSL = /* glsl */`
 uniform float uSwimTime; uniform float uSwimPhase;
 uniform int uSwimAlong; uniform int uSwimLift; uniform int uSwimLateral;
 uniform float uSwimDorsal; uniform float uSwimBodyLength;
 uniform float uSwimBodyHeight; uniform float uSwimBodyWidth;
 uniform float uSwimTailAtMax; uniform float uSwimStrength;
+uniform float uSwimStiff; uniform float uSwimHead; uniform float uSwimWaveLen;
+uniform float uSwimRate; uniform float uSwimRipple;
 float swimAxis(vec3 p, int i) { return i == 0 ? p.x : (i == 1 ? p.y : p.z); }
 vec3 swimMask(int i) { return i == 0 ? vec3(1.0, 0.0, 0.0) : (i == 1 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0)); }
 // 行波从头向尾传播；二次谐波打散单频正弦的木偶感
 float swimWave(float u, float t) {
-  return sin(t - u * 3.80) + 0.18 * sin(2.0 * t - u * 7.60 + 0.55);
+  return sin(t - u * uSwimWaveLen) + 0.18 * sin(2.0 * t - u * 2.0 * uSwimWaveLen + 0.55);
 }
-// 头部保留 0.16 基线；包络用 1.35 次而非平方，让身体中段也明显参与行波，
-// 否则只有尾柄在动，前 2/3 身体仍会被读成「一条直线」。
+// 头部保留 uSwimHead 基线（默认 0.16）；包络默认用 1.35 次而非平方，让身体中段也明显参与行波，
+// 否则只有尾柄在动，前 2/3 身体仍会被读成「一条直线」。刚直体型（龙鱼）调大 uSwimStiff，
+// 把弯曲收拢到尾部。
 float swimEnvelope(float u) {
   float e = smoothstep(0.0, 0.94, u);
-  return 0.16 + 0.84 * pow(e, 1.35);
+  return uSwimHead + (1.0 - uSwimHead) * pow(e, uSwimStiff);
 }
 float swimOffset(float u, float t) {
   return swimWave(u, t) * swimEnvelope(u) * uSwimBodyLength * 0.10 * uSwimStrength;
@@ -134,7 +138,7 @@ const SWIM_SETUP_GLSL = /* glsl */`
   float swimDorsal = uSwimDorsal > 0.0 ? swimLiftC : 1.0 - swimLiftC;
   // uSwimTailAtMax 标记「头在体轴最大值端」，取绝对距离后 swimU 恒为 0(头)..1(尾)
   float swimU = abs(uSwimTailAtMax - swimAlongC);
-  float swimT = uSwimTime * 5.4 + uSwimPhase;
+  float swimT = uSwimTime * uSwimRate + uSwimPhase;
   float swimDir = uSwimTailAtMax > 0.5 ? -1.0 : 1.0;
   float swimOff = swimOffset(swimU, swimT);
   float swimDu = 0.025;
@@ -168,6 +172,10 @@ const SWIM_POSITION_GLSL = /* glsl */`
   float swimBeat = sin(uSwimTime * 10.8 + uSwimPhase * 1.7) + 0.22 * sin(uSwimTime * 21.6 + 0.8);
   transformed += swimMask(uSwimLift) * (swimPect * swimBeat * uSwimBodyHeight * 0.042 * uSwimStrength);
   transformed += swimLatMask * (swimPect * cos(uSwimTime * 10.8 + uSwimPhase * 1.7) * uSwimBodyLength * 0.014 * uSwimStrength);
+  // 臀鳍/背鳍的行波式波动（龙鱼等长鳍鱼）：只作用在鳍的远端边缘，鳍基随身体不动
+  float swimRippleMask = (1.0 - smoothstep(0.12, 0.30, swimDorsal)) + smoothstep(0.88, 0.99, swimDorsal);
+  swimRippleMask *= smoothstep(0.30, 0.42, swimU) * (1.0 - smoothstep(0.80, 0.90, swimU));
+  transformed += swimLatMask * (swimRippleMask * sin(swimT * 1.6 - swimU * 15.0) * uSwimBodyLength * 0.012 * uSwimRipple);
 `;
 
 /** 每条鱼一套泳姿 uniform；time / strength 由 School.update 每帧驱动，其余静态。 */
@@ -188,6 +196,11 @@ function createSwimUniforms(species, bounds, phase) {
     uSwimBodyWidth: { value: sizeOf(lateral) },
     uSwimTailAtMax: { value: (species.facing ?? 1) > 0 ? 1 : 0 },
     uSwimStrength: { value: motion.strength ?? 1 },
+    uSwimStiff: { value: motion.stiffness ?? 1.35 },
+    uSwimHead: { value: motion.head ?? 0.16 },
+    uSwimWaveLen: { value: motion.wavelength ?? 3.8 },
+    uSwimRate: { value: motion.rate ?? SWIM_RATE },
+    uSwimRipple: { value: motion.ripple ?? 0 },
   };
 }
 
@@ -304,7 +317,7 @@ export function skinMaterial(params, bounds, region, swimUniforms = null) {
         roughnessFactor *= 1.0 - 0.35 * fishPlate + 0.2 * (1.0 - fishShade);
       `);
   };
-  material.customProgramCacheKey = () => swimUniforms ? 'fish-skin-bend-v2' : 'fish-skin-v1';
+  material.customProgramCacheKey = () => swimUniforms ? 'fish-skin-bend-v3' : 'fish-skin-v1';
   material.userData.swimUniforms = swimUniforms;
   return material;
 }
@@ -338,7 +351,7 @@ export function texturedSwimMaterial(source, species, bounds, phase = 0) {
       diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.72, 0.66), clownOrange);
     `);
   };
-  material.customProgramCacheKey = () => 'textured-swim-bend-v2';
+  material.customProgramCacheKey = () => 'textured-swim-bend-v3';
   material.userData.swimUniforms = uniforms;
   return material;
 }
@@ -508,7 +521,8 @@ export class School {
         swimClock: 0,
         feeding: new FeedingBehavior(this.feedingIndexOffset + i, 101 + i * 53 + this.seedParts * 100),
         startle: new StartleBehavior(this.feedingIndexOffset + i, 307 + i * 71 + this.seedParts * 100),
-        heading: 0,
+        heading: null,
+        facing: null,
       });
     }
     this.ready = true;
@@ -554,7 +568,8 @@ export class School {
     const isNeon = this.species.rig === 'neon-tetra';
     const isGoby = this.species.rig === 'goby';
     const { minX, maxX, minZ, maxZ, floorY, waterY } = this.species.space;
-    const margin = 0.026; // 约半个体长，避免鱼头探出玻璃
+    // 约半个体长，避免鱼头探出玻璃；大鱼按体长放大
+    const margin = Math.max(0.026, (this.species.targetLength ?? 0) * 0.45);
 
     for (let i = 0; i < this.fish.length; i++) {
       const f = this.fish[i];
@@ -676,21 +691,46 @@ export class School {
         f.velocity.copy(f.position).sub(f.previous).divideScalar(Math.max(dt, 1e-4));
       }
 
+      const activity = THREE.MathUtils.clamp(f.velocity.length() / 0.12, 0, 1);
+      // glide 鱼：摆频与摆幅跟随实际游速，慢游时轻摆、冲刺时加快，避免原地“蹬自行车”
+      const motion = this.species.motion ?? {};
+      const glide = motion.glide === true && !isGoby;
+      if (glide) f.swimClock += dt * f.speed * (0.7 + 0.9 * activity);
+      const swimTime = glide ? f.swimClock : this.time * f.speed;
+
       // 朝向由真实位移决定；发现阶段几乎悬停时也会先转向食物。
       const dir = f.position.clone().sub(f.previous);
       if (dir.lengthSq() < 1e-10 && behavior?.target && behavior.state === 'notice') {
         dir.set(behavior.target.x - f.position.x, behavior.target.y - f.position.y, behavior.target.z - f.position.z);
       }
+      if (!isGoby) {
+        // 低通滤波位移方向：贴壁夹取与慢速时逐帧方向会抖，直接取会让鱼头来回甩
+        if (!f.facing) f.facing = dir.clone();
+        else f.facing.lerp(dir, Math.min(1, dt * (startle.active ? 12 : 4)));
+        dir.copy(f.facing);
+      }
       if (dir.lengthSq() > 1e-10) {
-        const yaw = Math.atan2(-dir.z, dir.x);
+        const targetYaw = Math.atan2(-dir.z, dir.x);
         const pitch = Math.asin(THREE.MathUtils.clamp(dir.y / dir.length(), -0.6, 0.6));
-        f.heading = yaw;
+        // 限制转身角速度：位移方向突变（路径折返、进食/受惊切换）时鱼头缓缓转过去，
+        // 而不是一帧甩过去；受惊时放宽，保留逃窜的爆发感。
+        if (f.heading === null || isGoby) {
+          f.heading = targetYaw;
+        } else {
+          const turnRate = startle.active ? 9 : behavior?.active ? 4.2 : 1.9;
+          let diff = targetYaw - f.heading;
+          diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+          const maxTurn = turnRate * dt;
+          f.heading += THREE.MathUtils.clamp(diff * Math.min(1, dt * 5), -maxTurn, maxTurn);
+        }
+        const yaw = f.heading;
         // 摆头与尾拍同频：真鱼吻端会随脊柱行波轻微反摆，不是刚体直推。
         // 所有鱼（含非贴图鱼皮）都参与，clownfish 由自己的 pilot 单独驱动。
-        const beat = this.time * 5.4 * f.speed + f.phase;
+        const beat = swimTime * (motion.rate ?? SWIM_RATE) + f.phase;
+        const headSway = glide ? 0.5 : 1;
         f.root.rotation.set(
-          Math.sin(beat) * 0.014,
-          yaw + Math.sin(beat) * 0.042,
+          Math.sin(beat) * 0.014 * headSway,
+          yaw + Math.sin(beat) * 0.042 * headSway,
           pitch * 0.32 + Math.sin(this.time * 0.67 + f.phase * 1.3) * 0.018,
         );
       } else if (isGoby && f.goby.state === 'rest') {
@@ -698,7 +738,6 @@ export class School {
         f.root.rotation.z *= Math.max(0, 1 - dt * 5);
       }
       f.root.position.copy(f.position);
-      const activity = THREE.MathUtils.clamp(f.velocity.length() / 0.12, 0, 1);
       if (isNeon && f.state) {
         f.swimClock += dt * (5.6 + f.speed * 1.1 + activity * 4.2);
         f.state.time.value = f.swimClock;
@@ -708,11 +747,14 @@ export class School {
         f.state.amp.value += (ampTarget + 0.04 * Math.sin(this.time * 0.6 + f.phase) - f.state.amp.value) * Math.min(1, dt * 5);
       }
       for (const uniforms of f.motionUniforms) {
-        uniforms.uSwimTime.value = this.time * f.speed;
+        uniforms.uSwimTime.value = swimTime;
+        const base = motion.strength ?? 1;
         if (isGoby) {
-          const base = this.species.motion?.strength ?? 1;
           const strength = !startle.active && !behavior?.active && f.goby.state === 'rest' ? base * 0.08 : base;
           uniforms.uSwimStrength.value += (strength - uniforms.uSwimStrength.value) * Math.min(1, dt * 5);
+        } else if (glide) {
+          const strength = base * (0.65 + 0.6 * activity);
+          uniforms.uSwimStrength.value += (strength - uniforms.uSwimStrength.value) * Math.min(1, dt * 3);
         }
       }
       f.mixer?.update(dt);

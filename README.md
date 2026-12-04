@@ -208,7 +208,11 @@ node scripts/custom-asset.mjs archive --id fish.rainbow  # 下线：资产移入
 
 自定义银龙鱼同样由用户提供的三张标本照生成，原始模型与参考图保存在
 `assets-src/source/fish/arowana/`。运行版 `assets-src/models/fish/arowana.glb` 压至
-23,082 面、1024² 内嵌 JPEG 贴图、1045 KB，清单体长 10 cm、数量 1 尾，使用通用脊柱行波泳姿；
+23,082 面、1024² 内嵌 JPEG 贴图、1045 KB，清单体长 13 cm、数量 1 尾。龙鱼体型刚直，
+清单用 `stiffness`/`head`/`wavelength` 把脊柱弯曲收拢到尾部（强度 0.8），
+`rate` 放慢摆尾，`ripple` 让臀鳍与背鳍边缘出现行波，`glide: true` 让摆幅与摆频跟随实际游速，
+慢游时轻摆、受食物吸引或受惊时加快；用 `node scripts/arowana/swim-lab.mjs` 出俯视/侧视的
+四相位对照图验收。
 原模型的发布许可尚待确认，确认前不要发布。
 
 ### 鱼群泳姿
@@ -219,6 +223,9 @@ node scripts/custom-asset.mjs archive --id fish.rainbow  # 下线：资产移入
 尾拍同频。贴图鱼（`textured: true`）与程序化鱼皮鱼共用同一套 GLSL 与 uniform；小丑鱼、
 红绿灯沿用各自带分区鳍权重的专用 rig（本身已含截面旋转与摆头）。清单 `params.strength`
 控制摆幅，舒缓/底栖鱼取 0.85、活跃鱼可取 1.0，虾虎停驻休息时收敛到 0.08 倍。
+刚直体型可选的 `stiffness`（包络指数，默认 1.35）、`head`（头部基线，默认 0.16）、
+`wavelength`（沿体长的相位，默认 3.8）、`rate`（摆尾角频率，默认 5.4）、`ripple`（鳍边缘行波，默认 0）
+和 `glide`（摆幅/摆频随游速变化）不写则与旧泳姿完全一致。
 改动泳姿后用 `node scripts/fish-crawler-goby/swim-lab.mjs` 验收：四相位 × 两档强度的
 俯视对照图里，鱼身应连续弯曲，不能只剩尾尖在动。
 

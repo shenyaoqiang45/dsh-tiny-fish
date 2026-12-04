@@ -181,8 +181,18 @@ export function customSpeciesOf(preset) {
     rig: typeof params.rig === 'string' ? params.rig : 'smooth',
     textured: params.textured !== false,
     cruise: number(params.cruise, 0.7),
-    // 底栖鱼（虾虎等）用 strength < 1 压低顶点行波振幅：身体近乎平直，摆幅集中在尾柄
-    motion: { strength: number(params.strength, 1) },
+    // 底栖鱼（虾虎等）用 strength < 1 压低顶点行波振幅：身体近乎平直，摆幅集中在尾柄。
+    // 刚直体型（龙鱼）再用 stiffness / head / wavelength 把弯曲收拢到尾部，rate 为摆尾角频率
+    // （rad/s），glide 让摆幅与摆频跟随实际游速，ripple 驱动臀鳍/背鳍行波。
+    motion: {
+      strength: number(params.strength, 1),
+      stiffness: number(params.stiffness, 1.35),
+      head: number(params.head, 0.16),
+      wavelength: number(params.wavelength, 3.8),
+      rate: number(params.rate, 5.4),
+      ripple: number(params.ripple, 0),
+      glide: params.glide === true,
+    },
     heightBase: number(params.heightBase, 0.1),
     heightStep: number(params.heightStep, 0.03),
     // 游动空间必须与内置鱼群完全同一份米制契约。TANK_BOX 是给清单/资产体检用的

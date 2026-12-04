@@ -828,15 +828,21 @@
       "textures": 1024,
       "animations": [],
       "params": {
-        "targetLength": 0.1,
+        "targetLength": 0.13,
         "count": 1,
-        "cruise": 0.6,
+        "cruise": 0.9,
         "rig": "smooth",
         "textured": true,
         "facing": -1,
         "heightBase": 0.12,
         "heightStep": 0.03,
-        "strength": 0.85
+        "strength": 0.8,
+        "stiffness": 2.4,
+        "head": 0.05,
+        "wavelength": 4.4,
+        "rate": 4.2,
+        "ripple": 1,
+        "glide": true
       }
     },
     {

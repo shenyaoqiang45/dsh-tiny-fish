@@ -3,8 +3,12 @@
 // 为每个文件生成一条静态 import，键名是清单里的资产 id。
 import asset0 from '../assets-src/models/fish/arowana.glb';
 import asset1 from '../assets-src/models/fish/crawler-goby.glb';
+import asset2 from '../assets-src/models/fish/mantis-shrimp.glb';
+import asset3 from '../assets-src/models/fish/pufferfish.glb';
 export const CUSTOM_BUNDLES = {
   "fish.arowana": asset0,
   "fish.crawler-goby": asset1,
+  "fish.mantis-shrimp": asset2,
+  "fish.pufferfish": asset3,
 };
-export const CUSTOM_BUNDLE_IDS = ["fish.arowana", "fish.crawler-goby"];
+export const CUSTOM_BUNDLE_IDS = ["fish.arowana", "fish.crawler-goby", "fish.mantis-shrimp", "fish.pufferfish"];

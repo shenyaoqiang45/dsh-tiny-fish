@@ -180,6 +180,9 @@ export function customSpeciesOf(preset) {
     },
     rig: typeof params.rig === 'string' ? params.rig : 'smooth',
     textured: params.textured !== false,
+    // 专属行为标记：puffer = 触碰鼓胀，mantis = 受惊后撤 + 周期性挖沙。
+    // 缺省为空，内置鱼与其他定制鱼完全走原来的行为路径。
+    behavior: typeof params.behavior === 'string' ? params.behavior : '',
     cruise: number(params.cruise, 0.7),
     // 底栖鱼（虾虎等）用 strength < 1 压低顶点行波振幅：身体近乎平直，摆幅集中在尾柄。
     // 刚直体型（龙鱼）再用 stiffness / head / wavelength 把弯曲收拢到尾部，rate 为摆尾角频率

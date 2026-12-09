@@ -886,6 +886,10 @@ function setup(container, options, renderer, resources) {
     zoomBy: delta => setZoom(zoom * Math.exp(delta)),
     getZoom: () => zoom,
     onTap: listener => sim.onTap(listener),
+    // 诊断入口：走与真实玻璃点击完全相同的 sim.tap 链路，供行为回归测试注入触碰。
+    tapAt(point, normal = { x: 0, y: 1, z: 0 }) {
+      return sim.tap(point, normal, performance.now());
+    },
     getFood: () => sim.food.map(p => ({ ...p })),
     consumeFood: id => feedingDirector.consume(id),
     getCollision: () => scape.collision.map(volume => ({ ...volume })),
@@ -927,6 +931,9 @@ function setup(container, options, renderer, resources) {
             feeding: f.feeding?.state ?? 'cruise', reaction: f.startle?.state ?? 'calm',
             reactionTarget: f.startle?.target ? { ...f.startle.target } : null,
             reactionIntensity: f.startle?.intensity ?? 0, startles: f.startle?.events ?? 0,
+            puff: Number.isFinite(f.puff) ? f.puff : 0,
+            backing: !!f.backing,
+            digging: !!f.digging,
             targetFoodId: f.feeding?.targetFoodId ?? null,
             foodDistance: Number.isFinite(f.feeding?.foodDistance) ? f.feeding.foodDistance : null,
             eaten: f.feeding?.eaten ?? 0,

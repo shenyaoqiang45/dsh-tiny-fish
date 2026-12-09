@@ -112,6 +112,7 @@ uniform float uSwimBodyHeight; uniform float uSwimBodyWidth;
 uniform float uSwimTailAtMax; uniform float uSwimStrength;
 uniform float uSwimStiff; uniform float uSwimHead; uniform float uSwimWaveLen;
 uniform float uSwimRate; uniform float uSwimRipple;
+uniform float uPuff;
 float swimAxis(vec3 p, int i) { return i == 0 ? p.x : (i == 1 ? p.y : p.z); }
 vec3 swimMask(int i) { return i == 0 ? vec3(1.0, 0.0, 0.0) : (i == 1 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0)); }
 // 行波从头向尾传播；二次谐波打散单频正弦的木偶感
@@ -176,6 +177,13 @@ const SWIM_POSITION_GLSL = /* glsl */`
   float swimRippleMask = (1.0 - smoothstep(0.12, 0.30, swimDorsal)) + smoothstep(0.88, 0.99, swimDorsal);
   swimRippleMask *= smoothstep(0.30, 0.42, swimU) * (1.0 - smoothstep(0.80, 0.90, swimU));
   transformed += swimLatMask * (swimRippleMask * sin(swimT * 1.6 - swimU * 15.0) * uSwimBodyLength * 0.012 * uSwimRipple);
+  // 河豚鼓胀：平时 uPuff≈0 保持自然体型；触碰后沿原始法线膨胀，
+  // 腹部比背部鼓得更多（更接近真河豚吸气先鼓白腹），刺也随之张开。
+  if (uPuff > 0.001) {
+    vec3 puffDir = normalize(objectNormal + vec3(1e-5));
+    float puffBelly = mix(0.65, 1.15, 1.0 - swimDorsal);
+    transformed += puffDir * uPuff * uSwimBodyHeight * 0.42 * puffBelly;
+  }
 `;
 
 /** 每条鱼一套泳姿 uniform；time / strength 由 School.update 每帧驱动，其余静态。 */
@@ -201,6 +209,7 @@ function createSwimUniforms(species, bounds, phase) {
     uSwimWaveLen: { value: motion.wavelength ?? 3.8 },
     uSwimRate: { value: motion.rate ?? SWIM_RATE },
     uSwimRipple: { value: motion.ripple ?? 0 },
+    uPuff: { value: 0 },
   };
 }
 
@@ -317,7 +326,7 @@ export function skinMaterial(params, bounds, region, swimUniforms = null) {
         roughnessFactor *= 1.0 - 0.35 * fishPlate + 0.2 * (1.0 - fishShade);
       `);
   };
-  material.customProgramCacheKey = () => swimUniforms ? 'fish-skin-bend-v3' : 'fish-skin-v1';
+  material.customProgramCacheKey = () => swimUniforms ? 'fish-skin-bend-v4' : 'fish-skin-v1';
   material.userData.swimUniforms = swimUniforms;
   return material;
 }
@@ -351,7 +360,7 @@ export function texturedSwimMaterial(source, species, bounds, phase = 0) {
       diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.72, 0.66), clownOrange);
     `);
   };
-  material.customProgramCacheKey = () => 'textured-swim-bend-v3';
+  material.customProgramCacheKey = () => 'textured-swim-bend-v4';
   material.userData.swimUniforms = uniforms;
   return material;
 }
@@ -518,6 +527,13 @@ export class School {
         velocity: new THREE.Vector3(),
         returnFrom: null,
         startleReturnTime: null,
+        // 专属行为状态：puff 为河豚鼓胀度(0..1)，puffHold 为触碰后保持的秒数；
+        // digPhase / backing 用于螳螂虾挖沙与受惊后撤。
+        puff: 0,
+        puffHold: 0,
+        seenTouches: new WeakSet(),
+        digPhase: (i * 0.61 + this.seedParts * 3) % (Math.PI * 2),
+        backing: false,
         swimClock: 0,
         feeding: new FeedingBehavior(this.feedingIndexOffset + i, 101 + i * 53 + this.seedParts * 100),
         startle: new StartleBehavior(this.feedingIndexOffset + i, 307 + i * 71 + this.seedParts * 100),
@@ -584,6 +600,24 @@ export class School {
       path.copy(constrainToScape(path, this.collision, 0.007));
 
       const key = `${this.species.id}:${i}`;
+      const behaviorId = this.species.behavior ?? '';
+      // 专属行为才做触碰判定：tap 是玻璃上的点，鱼贴近该点时算被触碰。
+      // 垂直方向加权，避免隔着一层水的鱼也被误判为摸到。
+      let touched = false;
+      if (behaviorId === 'puffer' && Array.isArray(taps) && taps.length) {
+        if (!f.seenTouches) f.seenTouches = new WeakSet();
+        const touchRadius = (this.species.targetLength ?? 0.06) * 1.15 + 0.018;
+        for (const tap of taps) {
+          if (!tap?.point || f.seenTouches.has(tap)) continue;
+          f.seenTouches.add(tap);
+          const d = Math.hypot(
+            f.position.x - tap.point.x,
+            (f.position.y - tap.point.y) * 0.65,
+            f.position.z - tap.point.z,
+          );
+          if (d <= touchRadius) { touched = true; break; }
+        }
+      }
       const wasStartled = f.startle.active;
       const startle = f.startle.update(dt, { position: f.position, taps, space: this.species.space });
       if (startle.justTriggered) {
@@ -606,8 +640,31 @@ export class School {
       if (startle.active) {
         f.returnFrom = null;
         f.startleReturnTime = null;
+        // 螳螂虾不横冲乱窜：受惊时沿背腹方向的体轴直线后退（保留朝向），
+        // 像真虾用腹节弹跳倒退。其余鱼维持原有受惊方向。
+        f.backing = behaviorId === 'mantis';
         const desired = new THREE.Vector3();
-        if (startle.target && startle.state !== 'alert') {
+        if (f.backing) {
+          // forward = (cos h, 0, -sin h)，后退 = -forward。
+          // 先让鱼头转向"背离敲击点"，再沿体轴后退——这就是受惊后撤而非逃窜。
+          const h = f.heading ?? 0;
+          const fx = Math.cos(h), fz = -Math.sin(h);
+          let awayX = fx, awayZ = fz;
+          if (startle.source) {
+            awayX = f.position.x - startle.source.x;
+            awayZ = f.position.z - startle.source.z;
+            const len = Math.hypot(awayX, awayZ) || 1;
+            awayX /= len; awayZ /= len;
+            // 朝向平滑转向危险的反方向；后退位移始终沿当前体轴
+            const wantHeading = Math.atan2(-awayZ, awayX);
+            let diff = wantHeading - h;
+            diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+            f.heading = h + THREE.MathUtils.clamp(diff, -dt * 6, dt * 6);
+          }
+          const back = f.heading;
+          const speed = startle.state === 'flee' ? 0.15 + startle.intensity * 0.07 : 0.05;
+          desired.set(-Math.cos(back) * speed, 0, Math.sin(back) * speed);
+        } else if (startle.target && startle.state !== 'alert') {
           desired.set(startle.target.x - f.position.x, startle.target.y - f.position.y, startle.target.z - f.position.z);
           const targetDistance = desired.length();
           if (targetDistance > 1e-6) {
@@ -714,7 +771,9 @@ export class School {
         const pitch = Math.asin(THREE.MathUtils.clamp(dir.y / dir.length(), -0.6, 0.6));
         // 限制转身角速度：位移方向突变（路径折返、进食/受惊切换）时鱼头缓缓转过去，
         // 而不是一帧甩过去；受惊时放宽，保留逃窜的爆发感。
-        if (f.heading === null || isGoby) {
+        if (f.backing) {
+          // 后撤时朝向由后撤分支独立控制，不让位移方向把鱼头转回去
+        } else if (f.heading === null || isGoby) {
           f.heading = targetYaw;
         } else {
           const turnRate = startle.active ? 9 : behavior?.active ? 4.2 : 1.9;
@@ -746,17 +805,51 @@ export class School {
           : behavior?.state === 'compete' ? 0.68 : 0.48 + activity * 0.15;
         f.state.amp.value += (ampTarget + 0.04 * Math.sin(this.time * 0.6 + f.phase) - f.state.amp.value) * Math.min(1, dt * 5);
       }
+      // 河豚：触碰后鼓起并保持 puffHold 秒，随后平滑回落；平时恒为 0（不鼓）。
+      if (behaviorId === 'puffer') {
+        if (touched) f.puffHold = 2.6;
+        f.puffHold = Math.max(0, f.puffHold - dt);
+        const puffTarget = f.puffHold > 0 ? 1 : 0;
+        f.puff += (puffTarget - f.puff) * Math.min(1, dt * (puffTarget > f.puff ? 6 : 2.2));
+      } else {
+        f.puff = 0;
+      }
+
+      // 螳螂虾挖沙：底栖 rest 阶段周期性埋头拱沙——身体微沉、尾部快速小幅摆动。
+      // 用相位窗（占空比 ~18%）触发，避免整段 rest 都像在地震。
+      let digging = false;
+      if (behaviorId === 'mantis' && isGoby && f.goby.state === 'rest' && !startle.active && !behavior?.active) {
+        f.digPhase += dt * 1.15;
+        const cycle = f.digPhase % (Math.PI * 2);
+        digging = cycle < 1.15;
+        if (digging) {
+          const envelope = Math.sin((cycle / 1.15) * Math.PI);
+          f.position.y = Math.max(f.goby.bottomY - 0.0022, f.position.y - dt * 0.004 * envelope);
+          f.root.rotation.x += 0.16 * envelope;
+          f.root.position.y = f.position.y;
+        }
+      } else {
+        if (behaviorId === 'mantis') f.digPhase += dt * 0.35;
+        digging = false;
+      }
+      f.digging = digging;
+
       for (const uniforms of f.motionUniforms) {
         uniforms.uSwimTime.value = swimTime;
+        if (uniforms.uPuff) uniforms.uPuff.value = f.puff;
         const base = motion.strength ?? 1;
         if (isGoby) {
-          const strength = !startle.active && !behavior?.active && f.goby.state === 'rest' ? base * 0.08 : base;
+          let strength = !startle.active && !behavior?.active && f.goby.state === 'rest' ? base * 0.08 : base;
+          if (digging) strength = base * 0.55;
+          if (f.backing) strength = base * 0.9;
           uniforms.uSwimStrength.value += (strength - uniforms.uSwimStrength.value) * Math.min(1, dt * 5);
         } else if (glide) {
           const strength = base * (0.65 + 0.6 * activity);
           uniforms.uSwimStrength.value += (strength - uniforms.uSwimStrength.value) * Math.min(1, dt * 3);
         }
       }
+      // 受惊结束即退出后撤姿态
+      if (!startle.active) f.backing = false;
       f.mixer?.update(dt);
     }
     this.time += dt;

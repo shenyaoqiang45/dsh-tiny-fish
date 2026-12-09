@@ -103,3 +103,78 @@ test('school prioritizes startle and feeding then resumes bottom behavior', () =
   for (let i = 0; i < 60 * 5; i++) school.update(1 / 60, null, []);
   assert.ok(Math.abs(fish.position.y - goby.bottomY) < 1e-6);
 });
+
+test('puffer stays deflated until its body is touched, then inflates and relaxes', () => {
+  const species = {
+    id: 'fish.pufferfish', rig: 'smooth', textured: true, behavior: 'puffer',
+    space: SPACE, targetLength: 0.085, motion: { strength: 0.45 },
+  };
+  const school = new School(new THREE.Group(), species);
+  const at = new THREE.Vector3(0, 0.12, 0);
+  const uniforms = { uSwimTime: { value: 0 }, uSwimStrength: { value: 0.45 }, uPuff: { value: 0 } };
+  const fish = {
+    root: new THREE.Group(), position: at.clone(), previous: at.clone(), velocity: new THREE.Vector3(),
+    feeding: new FeedingBehavior(0, 3), startle: new StartleBehavior(0, 5),
+    motionUniforms: [uniforms], phase: 0, speed: 0.4, height: 0.11, lane: 0,
+    returnFrom: null, startleReturnTime: null,
+    puff: 0, puffHold: 0, digPhase: 0, backing: false, seenTouches: new WeakSet(),
+  };
+  fish.root.position.copy(at);
+  school.fish.push(fish);
+  school.ready = true;
+
+  // 平时不鼓：无论过多久 puff 都保持 0
+  for (let i = 0; i < 60; i++) school.update(1 / 60, null, []);
+  assert.equal(fish.puff, 0);
+  assert.equal(uniforms.uPuff.value, 0);
+
+  // 触碰身体（tap 点贴近鱼）→ 鼓起
+  for (let i = 0; i < 30; i++) {
+    const touch = { point: { x: fish.position.x + 0.01, y: fish.position.y, z: fish.position.z }, normal: { x: 0, y: 1, z: 0 } };
+    school.update(1 / 60, null, [touch]);
+  }
+  assert.ok(fish.puff > 0.8, 'puffer should inflate when touched');
+  assert.ok(uniforms.uPuff.value > 0.8);
+
+  // 松开后回落
+  for (let i = 0; i < 60 * 6; i++) school.update(1 / 60, null, []);
+  assert.ok(fish.puff < 0.05, 'puffer should relax after the touch ends');
+});
+
+test('mantis shrimp backs away from danger and digs while resting', () => {
+  const species = {
+    id: 'fish.mantis-shrimp', rig: 'goby', textured: true, behavior: 'mantis',
+    space: SPACE, targetLength: 0.09, motion: { strength: 0.35 },
+  };
+  const school = new School(new THREE.Group(), species);
+  const goby = new GobyPilot({ space: SPACE, collision: [], bottomOffset: 0.009, index: 0, random: randomSeed(3) });
+  const at = new THREE.Vector3(goby.initial.x, goby.initial.y, goby.initial.z);
+  const uniforms = { uSwimTime: { value: 0 }, uSwimStrength: { value: 0.35 }, uPuff: { value: 0 } };
+  const fish = {
+    root: new THREE.Group(), goby, position: at.clone(), previous: at.clone(), velocity: new THREE.Vector3(),
+    feeding: new FeedingBehavior(0, 3), startle: new StartleBehavior(0, 5),
+    motionUniforms: [uniforms], phase: 0, speed: 0.35, height: 0.05, lane: 0,
+    returnFrom: null, startleReturnTime: null,
+    puff: 0, puffHold: 0, digPhase: 0, backing: false,
+  };
+  fish.root.position.copy(at);
+  school.fish.push(fish);
+  school.ready = true;
+
+  // 远离它的敲击仍会触发受惊，螳螂虾进入后撤姿态
+  const tap = { point: { x: SPACE.minX, y: 0.12, z: 0 }, normal: { x: -1, y: 0, z: 0 } };
+  school.update(1 / 60, null, [tap]);
+  assert.ok(fish.backing, 'mantis should back away instead of fleeing sideways');
+  const headingBefore = fish.heading;
+  const posBefore = fish.position.clone();
+  for (let i = 0; i < 12; i++) school.update(1 / 60, null, []);
+  assert.ok(fish.position.distanceTo(posBefore) > 1e-4, 'backing should move the shrimp');
+
+  // 受惊结束后退出后撤，回到 rest 并推进挖沙相位
+  for (let i = 0; i < 60 * 8; i++) school.update(1 / 60, null, []);
+  assert.equal(fish.startle.state, 'calm');
+  assert.equal(fish.backing, false);
+  const phase = fish.digPhase;
+  for (let i = 0; i < 60; i++) school.update(1 / 60, null, []);
+  assert.ok(fish.digPhase > phase, 'dig phase should advance while resting');
+});

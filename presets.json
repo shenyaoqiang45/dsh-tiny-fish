@@ -840,9 +840,10 @@
         "stiffness": 2.8,
         "head": 0.04,
         "wavelength": 4.6,
-        "rate": 3.2,
-        "ripple": 1,
-        "glide": true
+        "rate": 4.2,
+        "ripple": 0,
+        "glide": false,
+        "behavior": "puffer"
       }
     },
     {
@@ -873,7 +874,8 @@
         "stiffness": 2.6,
         "head": 0.04,
         "wavelength": 4.6,
-        "rate": 3.6
+        "rate": 3.6,
+        "behavior": "mantis"
       }
     },
     {
